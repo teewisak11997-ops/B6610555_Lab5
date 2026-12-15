@@ -301,5 +301,47 @@
     };
   }
 
-  root.JFETBrowserSolver = { analyze };
+  function normalizeRegion(region) {
+    if (region === 'Ohmic' || region === 'Triode') return 'Triode';
+    if (region === 'Cut-off' || region === 'Cutoff') return 'Cut-off';
+    return region || '—';
+  }
+
+  function csvCell(value) {
+    return `"${String(value ?? '').replace(/"/g, '""')}"`;
+  }
+
+  function csvRow(label, value, unit) {
+    return [label, value, unit].map(csvCell).join(',') + '\r\n';
+  }
+
+  function numberCell(value, digits) {
+    return value === null || value === undefined || !Number.isFinite(Number(value))
+      ? '—'
+      : Number(value).toFixed(digits);
+  }
+
+  function buildCsv(payload, data, timestamp) {
+    const q = data.qpoint || {};
+    const rows = [
+      csvRow('Lab', 'ENG29 2121 Lab 05 - JFET Circuit Virtual Lab', ''),
+      csvRow('Timestamp', timestamp || new Date().toISOString(), ''),
+      csvRow('Mode', 'Self-Bias DC (N-channel JFET)', ''),
+      csvRow('V_DD', String(payload.vdd_v), 'V'),
+      csvRow('R_D', String(payload.rd_kohm), 'kΩ'),
+      csvRow('R_S', String(payload.rs_kohm), 'kΩ'),
+      csvRow('I_DSS', String(payload.idss_ma), 'mA'),
+      csvRow('V_P', String(payload.vp_v), 'V'),
+      csvRow('I_DQ', numberCell(q.id_ma, 4), 'mA'),
+      csvRow('V_GSQ', numberCell(q.vgs_v, 4), 'V'),
+      csvRow('V_DSQ', numberCell(q.vds_v, 4), 'V'),
+      csvRow('Region', normalizeRegion(q.region), ''),
+      csvRow('Saturation check', q.saturation_pass ? 'PASS' : 'FAIL', ''),
+      csvRow('V_DS limit', numberCell(q.vds_saturation_limit_v, 4), 'V'),
+      csvRow('Status', q.status || '', ''),
+    ];
+    return rows.join('');
+  }
+
+  root.JFETBrowserSolver = { analyze, buildCsv, normalizeRegion };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -48,3 +48,14 @@ test('non-negative V_P is rejected with a clear error', () => {
   assert.equal(result.ok, false);
   assert.ok(result.errors.some((error) => error.includes('V_P')));
 });
+
+test('CSV export includes inputs, Q-point, region, and saturation check', () => {
+  const result = solver.analyze(basePayload);
+  const csv = solver.buildCsv(basePayload, result, '2026-12-15T00:00:00.000Z');
+  assert.match(csv, /"V_DD","12","V"/);
+  assert.match(csv, /"I_DQ","2\.1467","mA"/);
+  assert.match(csv, /"V_GSQ","-2\.1467","V"/);
+  assert.match(csv, /"V_DSQ","7\.7066","V"/);
+  assert.match(csv, /"Region","Saturation",""/);
+  assert.match(csv, /"Saturation check","PASS",""/);
+});

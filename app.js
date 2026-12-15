@@ -7,6 +7,10 @@
   'use strict';
 
   const DEFAULTS = { vdd: 12, rd: 1, rs: 1, idss: 10, vp: -4 };
+  const PRESETS = {
+    saturation: { ...DEFAULTS },
+    triode: { vdd: 5, rd: 1, rs: 1, idss: 10, vp: -4 },
+  };
 
   const els = {
     vdd: document.getElementById('vdd'),
@@ -23,6 +27,9 @@
     btnValidate: document.getElementById('btnValidate'),
     btnReset: document.getElementById('btnReset'),
     btnExport: document.getElementById('btnExport'),
+    btnExportCsv: document.getElementById('btnExportCsv'),
+    btnPresetSaturation: document.getElementById('btnPresetSaturation'),
+    btnPresetTriode: document.getElementById('btnPresetTriode'),
     regionPill: document.getElementById('regionPill'),
     kpiIdq: document.getElementById('kpiIdq'),
     kpiVgsq: document.getElementById('kpiVgsq'),
@@ -66,6 +73,15 @@
     const abs = Math.abs(value);
     if (abs !== 0 && (abs >= 10000 || abs < 0.001)) return Number(value).toExponential(3);
     return Number(value).toFixed(digits).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '.0');
+  }
+
+  function normalizeRegion(region) {
+    if (window.JFETBrowserSolver?.normalizeRegion) {
+      return window.JFETBrowserSolver.normalizeRegion(region);
+    }
+    if (region === 'Ohmic' || region === 'Triode') return 'Triode';
+    if (region === 'Cutoff') return 'Cut-off';
+    return region || '—';
   }
 
   function getPayload() {
@@ -150,10 +166,11 @@
     els.svgQ_id.textContent = idMa == null ? '—' : fmtFixed(idMa, 4) + ' mA';
     els.svgQ_vgs.textContent = vgs == null ? '—' : fmtFixed(vgs, 4) + ' V';
     els.svgQ_vds.textContent = vds == null ? '—' : fmtFixed(vds, 4) + ' V';
-    els.svgQ_region.textContent = q.region || '—';
-    const regionKind = q.region === 'Saturation' && q.is_valid ? 'good' : (q.region === 'Ohmic' ? 'warn' : (q.region === 'Cut-off' ? 'warn' : ''));
+    const regionLabel = normalizeRegion(q.region);
+    els.svgQ_region.textContent = regionLabel;
+    const regionKind = regionLabel === 'Saturation' && q.is_valid ? 'good' : (regionLabel === 'Triode' ? 'warn' : (regionLabel === 'Cut-off' ? 'warn' : ''));
     els.svgQ_region.setAttribute('fill', regionKind === 'good' ? '#166534' : regionKind === 'warn' ? '#92400e' : '#0f766e');
-    setPill(els.regionPill, `Region: ${q.region || '—'}`, regionKind);
+    setPill(els.regionPill, `Region: ${regionLabel}`, regionKind);
   }
 
   function renderValidation(result) {
@@ -200,9 +217,10 @@
     els.kpiIdq.textContent = q.id_ma == null ? '—' : fmtFixed(q.id_ma, 4);
     els.kpiVgsq.textContent = q.vgs_v == null ? '—' : fmtFixed(q.vgs_v, 4);
     els.kpiVdsq.textContent = q.vds_v == null ? '—' : fmtFixed(q.vds_v, 4);
-    els.kpiRegion.textContent = q.region || '—';
+    const regionLabel = normalizeRegion(q.region);
+    els.kpiRegion.textContent = regionLabel;
     els.kpiRegionNote.textContent = good ? 'Valid DC operating point' : (q.reason || 'Check validation warnings');
-    els.kpiRegion.style.color = good ? '#166534' : (q.region === 'Ohmic' ? '#b45309' : '#b91c1c');
+    els.kpiRegion.style.color = good ? '#166534' : (regionLabel === 'Triode' ? '#b45309' : '#b91c1c');
 
     const msgs = [];
     msgs.push({ type: good ? 'good' : 'warn', text: `${q.status}: ${q.reason}` });
@@ -235,6 +253,46 @@
     a.href = url; a.download = filename;
     document.body.appendChild(a); a.click(); a.remove();
     URL.revokeObjectURL(url);
+  }
+
+  function downloadText(filename, text, type) {
+    const blob = new Blob([text], { type });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function applyPreset(name) {
+    const preset = PRESETS[name];
+    if (!preset) return;
+    els.vdd.value = preset.vdd;
+    els.rd.value = preset.rd;
+    els.rs.value = preset.rs;
+    els.idss.value = preset.idss;
+    els.vp.value = preset.vp;
+    syncAllSliders();
+    runSimulation();
+  }
+
+  function exportCsv(retry = true) {
+    if (!lastResult || !lastPayload) {
+      if (!retry) {
+        setMessages([{ type: 'bad', text: 'Run the simulation before exporting CSV.' }]);
+        return;
+      }
+      runSimulation().then(() => exportCsv(false));
+      return;
+    }
+    const csv = window.JFETBrowserSolver?.buildCsv
+      ? window.JFETBrowserSolver.buildCsv(lastPayload, lastResult, new Date().toISOString())
+      : '';
+    if (!csv) {
+      setMessages([{ type: 'bad', text: 'CSV helper is not available.' }]);
+      return;
+    }
+    downloadText('jfet-lab05-qpoint.csv', '\ufeff' + csv, 'text/csv;charset=utf-8');
   }
 
   function canUseApi() {
@@ -504,6 +562,9 @@
 
     els.btnRun.addEventListener('click', () => runSimulation());
     els.btnValidate.addEventListener('click', () => runSimulation({ scrollToValidation: true }));
+    els.btnPresetSaturation.addEventListener('click', () => applyPreset('saturation'));
+    els.btnPresetTriode.addEventListener('click', () => applyPreset('triode'));
+    els.btnExportCsv.addEventListener('click', exportCsv);
     els.btnReset.addEventListener('click', () => {
       els.vdd.value = DEFAULTS.vdd; els.rd.value = DEFAULTS.rd; els.rs.value = DEFAULTS.rs;
       els.idss.value = DEFAULTS.idss; els.vp.value = DEFAULTS.vp;
